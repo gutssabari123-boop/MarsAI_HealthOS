@@ -1,4 +1,5 @@
-﻿from datetime import date
+﻿import os
+from datetime import date
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -184,7 +185,20 @@ def get_authenticated_doctor(
         except Exception:
             pass
 
-    return _get_or_create_enclave_doctor(db)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if os.getenv("ALLOW_DEV_AUTH_BYPASS", "false").lower() == "true":
+        return _get_or_create_enclave_doctor(db)
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication credentials required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def require_patient_access(

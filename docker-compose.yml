@@ -24,7 +24,7 @@
       POSTGRES_PASSWORD: MarsAI_Local_Dev_2026!
       POSTGRES_DB: marsai_healthos
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -36,3 +36,4 @@
 
 volumes:
   pgdata:
+

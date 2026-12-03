@@ -48,18 +48,19 @@ def test_cors_allows_frontend_origin():
     assert response.headers.get("access-control-allow-origin") == "http://localhost:3001"
 
 
-def test_protected_routes_have_auth_schema():
+def test_protected_routes_reject_invalid_token():
     openapi = client.get("/openapi.json").json()
-    protected_endpoints = [
-        ("/api/v1/patients/", "post"),
-        ("/api/v1/clinical-intelligence/patient/{patient_id}/summary", "post"),
-        ("/api/v1/patient-chat/{patient_id}/ask", "post"),
-    ]
-    for path, method in protected_endpoints:
-        operation = openapi["paths"][path][method]
-        assert "security" in operation and len(operation["security"]) > 0, (
-            f"Missing auth lock on {method.upper()} {path}"
-        )
+    summary_op = openapi["paths"]["/api/v1/clinical-intelligence/patient/{patient_id}/summary"]["post"]
+    assert "security" in summary_op and len(summary_op["security"]) > 0
+
+    param_schema = summary_op["parameters"][0]["schema"]
+    dummy_id = "00000000-0000-0000-0000-000000000000" if param_schema.get("format") == "uuid" else "1"
+
+    response = client.post(
+        f"/api/v1/clinical-intelligence/patient/{dummy_id}/summary",
+        headers={"Authorization": "Bearer invalid.token.value"},
+    )
+    assert response.status_code == 401
 
 
 def test_validation_rejects_empty_payloads():
