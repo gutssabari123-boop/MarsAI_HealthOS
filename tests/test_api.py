@@ -1,6 +1,7 @@
 ﻿import pytest
 from fastapi.testclient import TestClient
 from app.main import app
+from app.security.dependencies import get_authenticated_doctor
 
 client = TestClient(app)
 
@@ -67,5 +68,12 @@ def test_validation_rejects_empty_payloads():
     login_res = client.post("/api/v1/auth/login", json={})
     assert login_res.status_code == 422
 
-    rag_res = client.post("/api/v1/medical-knowledge/ask", json={})
-    assert rag_res.status_code == 422
+    unauth_rag_res = client.post("/api/v1/medical-knowledge/ask", json={})
+    assert unauth_rag_res.status_code == 401
+
+    app.dependency_overrides[get_authenticated_doctor] = lambda: object()
+    try:
+        rag_res = client.post("/api/v1/medical-knowledge/ask", json={})
+        assert rag_res.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
