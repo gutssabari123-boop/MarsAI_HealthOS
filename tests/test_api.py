@@ -87,3 +87,8 @@ def test_validation_rejects_empty_payloads():
         assert rag_res.status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+def test_enclave_token_disabled_by_default():
+    res = client.post("/api/v1/auth/enclave-token", json={})
+    assert res.status_code == 403

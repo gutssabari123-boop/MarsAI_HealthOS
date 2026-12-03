@@ -1,4 +1,5 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, status
+﻿import os
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -29,6 +30,12 @@ def issue_enclave_token(
     payload: EnclaveSessionRequest,
     db: Session = Depends(get_db),
 ):
+    if os.getenv("ENABLE_ENCLAVE_TOKEN", "false").lower() != "true":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Enclave token issuance is disabled",
+        )
+
     doctor = _get_or_create_enclave_doctor(db)
     access_token = create_access_token(
         doctor_id=doctor.id,
