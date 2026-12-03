@@ -15,10 +15,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
@@ -37,7 +37,7 @@ jobs:
           JWT_SECRET_KEY: "ci-test-secret-key-change-in-prod"
           JWT_ALGORITHM: "HS256"
           JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "30"
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Verify Docker image builds
         run: docker build -t marsai-healthos:ci .
