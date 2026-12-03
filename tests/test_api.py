@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 from app.main import app
 from app.security.dependencies import get_authenticated_doctor
+import app.api.v1.ai as ai_router_module
 
 client = TestClient(app)
 
@@ -27,14 +28,23 @@ def test_all_routers_registered():
     [
         "/",
         "/health",
-        "/api/v1/ai/health",
         "/api/v1/medical-knowledge/health",
         "/api/v1/agentic/health",
     ],
 )
-def test_health_endpoints(endpoint):
+def test_core_health_endpoints(endpoint):
     response = client.get(endpoint)
     assert response.status_code == 200
+
+
+def test_ai_health_endpoint(monkeypatch):
+    async def mock_check_ollama():
+        return {"status": "connected", "installed_models": ["llama3.2:3b"]}
+
+    monkeypatch.setattr(ai_router_module, "check_ollama", mock_check_ollama)
+    response = client.get("/api/v1/ai/health")
+    assert response.status_code == 200
+    assert response.json()["ai_status"] == "online"
 
 
 def test_cors_allows_frontend_origin():

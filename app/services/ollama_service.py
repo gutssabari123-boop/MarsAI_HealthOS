@@ -1,8 +1,7 @@
 ﻿import httpx
 from typing import Any
 
-
-OLLAMA_BASE_URL = "http://localhost:11434"
+from app.config.settings import OLLAMA_BASE_URL
 
 MODELS = {
     "fast": "llama3.2:3b",
