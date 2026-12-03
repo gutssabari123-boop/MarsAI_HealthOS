@@ -1,0 +1,43 @@
+﻿name: MarsAI HealthOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install httpx
+
+      - name: Run PyTest suite
+        env:
+          APP_NAME: "MarsAI HealthOS"
+          DATABASE_URL: "sqlite:///./test.db"
+          OLLAMA_BASE_URL: "http://localhost:11434"
+          JWT_SECRET_KEY: "ci-test-secret-key-change-in-prod"
+          JWT_ALGORITHM: "HS256"
+          JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+        run: pytest -v
+
+      - name: Verify Docker image builds
+        run: docker build -t marsai-healthos:ci .

@@ -1,0 +1,309 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.database.connection import get_db
+
+from app.models import (
+    ClinicalRecord,
+    Patient,
+    Doctor,
+    AuditLog
+)
+
+from app.schemas.clinical_record import (
+    ClinicalRecordCreate,
+    ClinicalRecordUpdate,
+    ClinicalRecordResponse
+)
+
+
+router = APIRouter(
+    prefix="/clinical-records",
+    tags=["Clinical Records Management"]
+)
+
+
+# VALIDATE PATIENT AND DOCTOR
+def validate_references(
+    db: Session,
+    patient_id: int,
+    doctor_id: int
+):
+
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id
+    ).first()
+
+    if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    doctor = db.query(Doctor).filter(
+        Doctor.id == doctor_id
+    ).first()
+
+    if not doctor:
+        raise HTTPException(
+            status_code=404,
+            detail="Doctor not found"
+        )
+
+    if doctor.hospital_id != patient.hospital_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Doctor and patient must belong to the same hospital"
+        )
+
+
+# CREATE CLINICAL RECORD
+@router.post(
+    "/",
+    response_model=ClinicalRecordResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def create_clinical_record(
+    request: ClinicalRecordCreate,
+    db: Session = Depends(get_db)
+):
+
+    existing_record = db.query(
+        ClinicalRecord
+    ).filter(
+        ClinicalRecord.record_code == request.record_code
+    ).first()
+
+    if existing_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Clinical record code already exists"
+        )
+
+    validate_references(
+        db,
+        request.patient_id,
+        request.doctor_id
+    )
+
+    record = ClinicalRecord(
+        **request.model_dump()
+    )
+
+    try:
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create clinical record"
+        )
+
+    return record
+
+
+# GET ALL CLINICAL RECORDS
+@router.get(
+    "/",
+    response_model=list[ClinicalRecordResponse]
+)
+def get_all_clinical_records(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db)
+):
+
+    if skip < 0 or limit < 1 or limit > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid pagination parameters"
+        )
+
+    records = (
+        db.query(ClinicalRecord)
+        .order_by(ClinicalRecord.id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    return records
+
+
+# GET CLINICAL RECORDS BY PATIENT
+# Keep this route BEFORE /{record_id}
+@router.get(
+    "/patient/{patient_id}",
+    response_model=list[ClinicalRecordResponse]
+)
+def get_patient_clinical_records(
+    patient_id: int,
+    db: Session = Depends(get_db)
+):
+
+    patient = db.query(Patient).filter(
+        Patient.id == patient_id
+    ).first()
+
+    if not patient:
+        raise HTTPException(
+            status_code=404,
+            detail="Patient not found"
+        )
+
+    records = (
+        db.query(ClinicalRecord)
+        .filter(
+            ClinicalRecord.patient_id == patient_id
+        )
+        .order_by(ClinicalRecord.id.desc())
+        .all()
+    )
+
+    return records
+
+
+# GET CLINICAL RECORD BY ID
+@router.get(
+    "/{record_id}",
+    response_model=ClinicalRecordResponse
+)
+def get_clinical_record(
+    record_id: int,
+    db: Session = Depends(get_db)
+):
+
+    record = db.query(
+        ClinicalRecord
+    ).filter(
+        ClinicalRecord.id == record_id
+    ).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=404,
+            detail="Clinical record not found"
+        )
+
+    return record
+
+
+# UPDATE CLINICAL RECORD
+@router.put(
+    "/{record_id}",
+    response_model=ClinicalRecordResponse
+)
+def update_clinical_record(
+    record_id: int,
+    request: ClinicalRecordUpdate,
+    db: Session = Depends(get_db)
+):
+
+    record = db.query(
+        ClinicalRecord
+    ).filter(
+        ClinicalRecord.id == record_id
+    ).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=404,
+            detail="Clinical record not found"
+        )
+
+    update_data = request.model_dump(
+        exclude_unset=True
+    )
+
+    if "doctor_id" in update_data:
+
+        if update_data["doctor_id"] is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Doctor ID cannot be null"
+            )
+
+        validate_references(
+            db,
+            record.patient_id,
+            update_data["doctor_id"]
+        )
+
+    if not update_data:
+        return record
+
+    for field, value in update_data.items():
+        setattr(record, field, value)
+
+    try:
+        db.commit()
+        db.refresh(record)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update clinical record"
+        )
+
+    return record
+
+
+# DELETE CLINICAL RECORD
+@router.delete(
+    "/{record_id}",
+    status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_clinical_record(
+    record_id: int,
+    db: Session = Depends(get_db)
+):
+
+    record = db.query(
+        ClinicalRecord
+    ).filter(
+        ClinicalRecord.id == record_id
+    ).first()
+
+    if not record:
+        raise HTTPException(
+            status_code=404,
+            detail="Clinical record not found"
+        )
+
+    # Check whether this specific record
+    # is referenced by an audit entry.
+    audit_record = db.query(
+        AuditLog
+    ).filter(
+        AuditLog.resource_type.in_([
+            "clinical_record",
+            "ClinicalRecord"
+        ]),
+        AuditLog.resource_id.in_([
+            str(record.id),
+            record.record_code
+        ])
+    ).first()
+
+    if audit_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Clinical record has linked audit history. Deletion is blocked."
+        )
+
+    try:
+        db.delete(record)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete clinical record"
+        )
+
+    return None

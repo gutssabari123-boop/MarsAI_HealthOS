@@ -1,0 +1,38 @@
+﻿services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://marsai_user:MarsAI_Local_Dev_2026!@db:5432/marsai_healthos
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    volumes:
+      - ./chroma_db:/app/chroma_db
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: pgvector/pgvector:pg17-trixie
+    environment:
+      POSTGRES_USER: marsai_user
+      POSTGRES_PASSWORD: MarsAI_Local_Dev_2026!
+      POSTGRES_DB: marsai_healthos
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marsai_user -d marsai_healthos"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pgdata:

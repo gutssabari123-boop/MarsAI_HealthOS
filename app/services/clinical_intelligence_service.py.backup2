@@ -1,0 +1,151 @@
+﻿from app.services.ollama_service import generate_response
+
+
+async def generate_clinical_summary(
+    patient,
+    clinical_records
+):
+    if not clinical_records:
+        return {
+            "summary": (
+                "No clinical records are available "
+                "for this patient."
+            ),
+            "model": "none"
+        }
+
+    source_records = []
+
+    for record in clinical_records:
+
+        source_records.append({
+            "record_code": record.record_code,
+            "record_type": record.record_type,
+            "created_at": (
+                record.created_at.isoformat()
+                if record.created_at
+                else "Not available"
+            ),
+            "chief_complaint": (
+                record.chief_complaint or "Not documented"
+            ),
+            "clinical_notes": (
+                record.clinical_notes or "Not documented"
+            ),
+            "diagnosis": (
+                record.diagnosis or "Not documented"
+            ),
+            "treatment_plan": (
+                record.treatment_plan or "Not documented"
+            ),
+            "record_status": record.record_status
+        })
+
+    clinical_context = []
+
+    for item in source_records:
+
+        clinical_context.append(
+            f"""
+SOURCE RECORD: {item['record_code']}
+RECORD DATE: {item['created_at']}
+RECORD TYPE: {item['record_type']}
+
+DOCUMENTED CHIEF COMPLAINT:
+{item['chief_complaint']}
+
+DOCUMENTED CLINICAL NOTES:
+{item['clinical_notes']}
+
+DOCUMENTED DIAGNOSIS:
+{item['diagnosis']}
+
+DOCUMENTED TREATMENT PLAN:
+{item['treatment_plan']}
+
+RECORD STATUS:
+{item['record_status']}
+"""
+        )
+
+    medical_history = "\n".join(clinical_context)
+
+    prompt = f"""
+You are MarsAI HealthOS, a clinical documentation
+summarization assistant.
+
+Your task is to summarize supplied synthetic EHR records.
+
+PATIENT INFORMATION
+
+Patient Code: {patient.patient_code}
+Patient Name: {patient.full_name}
+Date of Birth: {patient.date_of_birth}
+Gender: {patient.gender}
+
+SOURCE CLINICAL RECORDS
+
+{medical_history}
+
+STRICT EVIDENCE RULES
+
+1. Use ONLY the supplied patient information and records.
+
+2. Every populated chief complaint MUST be included.
+   Never describe a documented complaint as absent.
+
+3. Every populated diagnosis MUST be included exactly
+   as documented.
+
+4. Every populated treatment plan MUST be included.
+
+5. Do not invent symptoms, diagnoses, medications,
+   test results, or treatment recommendations.
+
+6. If a field says "Not documented", report it as
+   "Not documented".
+
+7. Do not infer missing clinical information.
+
+8. Include the source record code for each clinical fact.
+
+9. Include the record date when available.
+
+10. Never confuse one patient's information with
+    another patient's information.
+
+11. Distinguish documented information from
+    information requiring clinician review.
+
+OUTPUT FORMAT
+
+1. PATIENT OVERVIEW
+2. DOCUMENTED CLINICAL HISTORY
+3. DOCUMENTED CHIEF COMPLAINTS
+4. DOCUMENTED DIAGNOSES
+5. DOCUMENTED TREATMENT PLANS
+6. MISSING DOCUMENTATION
+7. ITEMS REQUIRING DOCTOR REVIEW
+8. SOURCE RECORD REFERENCES
+
+IMPORTANT
+
+This is documentation assistance only.
+
+Do not provide an independent diagnosis.
+Do not recommend treatment.
+Do not claim that missing information is negative.
+Do not create facts that are absent from the source records.
+
+Return a professional, concise summary.
+"""
+
+    result = await generate_response(
+        prompt=prompt,
+        model_type="fast"
+    )
+
+    return {
+        "summary": result["response"],
+        "model": result["model"]
+    }
